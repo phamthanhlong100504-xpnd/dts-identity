@@ -401,4 +401,86 @@ class AuthServiceTest {
         assertEquals("testuser", response.username());
         assertEquals("ROLE_STUDENT", response.roles().get(0));
     }
+
+    @Test
+    @DisplayName("login - Admin Locked without lockedUntil blocks login")
+    void login_AdminLockedWithoutExpiry_Blocked() {
+        user.setStatus(User.UserStatus.LOCKED);
+        user.setLockedUntil(null);
+
+        LoginRequest request = new LoginRequest("testuser", "password", "device");
+        when(userRepository.findByIdentifier("testuser")).thenReturn(Optional.of(user));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> authService.login(request));
+        assertEquals(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, ex.getStatus());
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("login - Expired brute-force lock restores ACTIVE on valid login")
+    void login_ExpiredTemporaryLock_RestoresStatus() {
+        user.setStatus(User.UserStatus.LOCKED);
+        user.setLockedUntil(Instant.now().minusSeconds(60));
+        user.setEmailVerifiedAt(Instant.now().minusSeconds(3600));
+
+        LoginRequest request = new LoginRequest("testuser", "password", "device");
+        when(userRepository.findByIdentifier("testuser")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("password", "encodedPassword")).thenReturn(true);
+        when(userRoleRepository.findByUserId(user.getId())).thenReturn(List.of(userRole));
+        when(jwtProvider.generateAccessToken(any(), anyString(), anyList(), anyList())).thenReturn("access");
+        when(jwtProvider.generateRefreshToken(any())).thenReturn("refresh");
+        when(jwtProvider.getRefreshExpirationMs()).thenReturn(604800000L);
+        when(jwtProvider.getAccessExpirationMs()).thenReturn(900000L);
+
+        authService.login(request);
+
+        assertEquals(User.UserStatus.ACTIVE, user.getStatus());
+        assertNull(user.getLockedUntil());
+        assertEquals(0, user.getFailedLoginAttempts());
+    }
+
+    @Test
+    @DisplayName("login - Soft-deleted role does not leak permissions into JWT")
+    void login_SoftDeletedRole_DoesNotLeakPermissions() {
+        Role deletedRole = Role.builder()
+                .id(UUID.randomUUID())
+                .name("ROLE_ADMIN")
+                .deletedAt(Instant.now().minusSeconds(60))
+                .build();
+        UserRole deletedUserRole = UserRole.builder()
+                .userId(user.getId())
+                .roleId(deletedRole.getId())
+                .role(null)
+                .build();
+        UserRole activeUserRole = UserRole.builder()
+                .userId(user.getId())
+                .roleId(role.getId())
+                .role(role)
+                .build();
+
+        com.dts.identity.entity.Permission studentPerm = com.dts.identity.entity.Permission.builder()
+                .id(UUID.randomUUID())
+                .name("questions:read")
+                .build();
+        com.dts.identity.entity.RolePermission activeRp = com.dts.identity.entity.RolePermission.builder()
+                .roleId(role.getId())
+                .permissionId(studentPerm.getId())
+                .permission(studentPerm)
+                .build();
+
+        when(userRepository.findByIdentifier("testuser")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("password", "encodedPassword")).thenReturn(true);
+        when(userRoleRepository.findByUserId(user.getId())).thenReturn(List.of(deletedUserRole, activeUserRole));
+        when(rolePermissionRepository.findByRoleId(role.getId())).thenReturn(List.of(activeRp));
+        when(jwtProvider.generateAccessToken(any(), anyString(), anyList(), anyList())).thenReturn("access");
+        when(jwtProvider.generateRefreshToken(any())).thenReturn("refresh");
+        when(jwtProvider.getRefreshExpirationMs()).thenReturn(604800000L);
+        when(jwtProvider.getAccessExpirationMs()).thenReturn(900000L);
+
+        AuthResponse response = authService.login(new LoginRequest("testuser", "password", "device"));
+
+        assertEquals(List.of("ROLE_STUDENT"), response.user().roles());
+        assertEquals(List.of("questions:read"), response.user().permissions());
+        verify(rolePermissionRepository, never()).findByRoleId(deletedRole.getId());
+    }
 }

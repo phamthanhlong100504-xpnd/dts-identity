@@ -346,6 +346,8 @@ class RbacServiceTest {
     @Test
     @DisplayName("assignPermissionToRole - Success: Assigns permission to role")
     void assignPermissionToRole_Success() {
+        when(roleRepository.existsById(roleId)).thenReturn(true);
+        when(permissionRepository.existsById(permissionId)).thenReturn(true);
         when(rolePermissionRepository.existsById(any())).thenReturn(false);
 
         userService.assignPermissionToRole(roleId, permissionId);
@@ -358,11 +360,28 @@ class RbacServiceTest {
     @Test
     @DisplayName("assignPermissionToRole - Already assigned does not duplicate")
     void assignPermissionToRole_AlreadyAssigned_NoDuplicate() {
+        when(roleRepository.existsById(roleId)).thenReturn(true);
+        when(permissionRepository.existsById(permissionId)).thenReturn(true);
         when(rolePermissionRepository.existsById(any())).thenReturn(true);
 
         userService.assignPermissionToRole(roleId, permissionId);
 
         verify(rolePermissionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("assignPermissionToRole - Missing role or permission throws 404")
+    void assignPermissionToRole_MissingTarget_ThrowsNotFound() {
+        when(roleRepository.existsById(roleId)).thenReturn(false);
+        BusinessException missingRole = assertThrows(BusinessException.class,
+                () -> userService.assignPermissionToRole(roleId, permissionId));
+        assertEquals(HttpStatus.NOT_FOUND, missingRole.getStatus());
+
+        when(roleRepository.existsById(roleId)).thenReturn(true);
+        when(permissionRepository.existsById(permissionId)).thenReturn(false);
+        BusinessException missingPerm = assertThrows(BusinessException.class,
+                () -> userService.assignPermissionToRole(roleId, permissionId));
+        assertEquals(HttpStatus.NOT_FOUND, missingPerm.getStatus());
     }
 
     @Test

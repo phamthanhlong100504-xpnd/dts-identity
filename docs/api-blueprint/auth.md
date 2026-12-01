@@ -8,7 +8,7 @@ POST /api/v1/auth/login
 
 ### Prerequisites
 
-- Tài khoản đã được đăng ký và verify email (status = `ACTIVE`)
+- Tài khoản tồn tại trong hệ thống (trạng thái `PENDING` vẫn có thể đăng nhập theo source hiện tại)
 - Tài khoản không bị khóa (`LOCKED`) hoặc cấm (`BANNED`)
 
 ### Request Body (JSON)
@@ -35,10 +35,10 @@ POST /api/v1/auth/login
 4. Kiểm tra trạng thái `BANNED` → trả về 401 (cùng thông báo với sai mật khẩu)
 5. So sánh mật khẩu bằng `BCryptPasswordEncoder.matches()` (constant-time)
 6. Nếu sai → tăng `failed_login_attempts`, nếu đạt ngưỡng 5 → khóa 30 phút, trả về 401
-7. Nếu đúng → reset `failed_login_attempts`, `locked_until`, cập nhật `last_login_at`
-8. Build `AuthResponse`: generate access token (HS384, 15 phút) + refresh token (HS256, 7 ngày)
+7. Nếu đúng → reset `failed_login_attempts`, `locked_until`, khôi phục `status` nếu khóa tạm đã hết hạn, cập nhật `last_login_at`
+8. Build `AuthResponse`: generate access token (15 phút) + refresh token (7 ngày)
 9. Lưu refresh token hash (SHA-256) vào bảng `refresh_tokens`
-10. Trả về 200 kèm token và thông tin user (id, username, email, fullName, roles, permissions)
+10. Trả về 200 kèm token và thông tin user (`id`, `username`, `email`, `fullName`, `roles`, `permissions`, `selectedLicenseClass`)
 
 ### Response (JSON, 200 OK)
 
@@ -57,7 +57,8 @@ POST /api/v1/auth/login
       "email": "student01@example.com",
       "fullName": "Nguyen Van A",
       "roles": ["ROLE_STUDENT"],
-      "permissions": ["questions:read", "exams:read"]
+      "permissions": ["questions:read", "exams:read"],
+      "selectedLicenseClass": null
     }
   },
   "timestamp": "2026-07-20T00:00:00.000Z"
@@ -99,7 +100,7 @@ POST /api/v1/auth/register
 
 | Field | Type | Required | Constraint |
 |---|---|---|---|
-| `username` | string | ✅ | 3–50 ký tự, unique |
+| `username` | string | ✅ | 3–20 ký tự trên `RegisterRequest` (DB `VARCHAR(50)` từ V5), unique |
 | `email` | string | ✅ | Email hợp lệ, unique |
 | `password` | string | ✅ | 8–100 ký tự |
 | `fullName` | string | ✅ | Max 100 ký tự |
@@ -108,15 +109,15 @@ POST /api/v1/auth/register
 
 ### Logic (server side)
 
-1. Kiểm tra trùng lặp `username`, `email`, `phoneNumber` (chỉ trên record chưa soft-delete)
+1. Kiểm tra trùng lặp `username`, `email`, `phoneNumber` (chỉ trên record chưa soft-delete) → trùng trả `409 Conflict`
 2. Tìm role mặc định `ROLE_STUDENT` trong bảng `roles` → nếu không tồn tại, trả về 500
 3. Tạo `User` với `status = PENDING`, hash mật khẩu bằng BCrypt (strength 12)
 4. Lưu user vào bảng `users`
 5. Gán role `ROLE_STUDENT` qua bảng `user_roles`
-6. Sinh OTP 6 chữ số ngẫu nhiên (cryptographically secure), hash SHA-256 → lưu vào `verification_codes`
-7. Ghi outbox event (`verification-code-generated`) vào bảng `outbox_events` — chứa OTP raw trong payload
-8. `OutboxScheduler` (5s) quét và publish lên Kafka topic `auth-events`
-9. Notification Service consumer nhận event → gửi email chứa OTP
+6. Ghi outbox event `USER_CREATED` vào bảng `outbox_events` (topic `user-events`)
+7. Sinh OTP 6 chữ số ngẫu nhiên (cryptographically secure), hash SHA-256 → lưu vào `verification_codes`
+8. Ghi outbox event `verification-code-generated` vào `outbox_events` (topic `auth-events`, **không chứa OTP raw trong payload**) và gửi email HTML chứa OTP trực tiếp qua `EmailService` (`@Async` SMTP)
+9. `OutboxScheduler` (5s) quét và publish các outbox event lên Kafka
 10. Build `AuthResponse` + trả về 201 (user cần verify OTP để chuyển sang ACTIVE)
 
 ### Response (JSON, 201 Created)
@@ -135,8 +136,9 @@ POST /api/v1/auth/register
       "username": "student01",
       "email": "student01@example.com",
       "fullName": "Nguyen Van A",
-      "roles": [],
-      "permissions": ["questions:read", "exams:read"]
+      "roles": ["ROLE_STUDENT"],
+      "permissions": ["questions:read", "exams:read"],
+      "selectedLicenseClass": null
     }
   },
   "timestamp": "2026-07-20T00:00:00.000Z"
@@ -147,9 +149,9 @@ POST /api/v1/auth/register
 
 | Code | Message | Nguyên nhân |
 |---|---|---|
-| `400` | Username already taken | Trùng username |
-| `400` | Email already registered | Trùng email |
-| `400` | Phone number already registered | Trùng phoneNumber |
+| `409` | Username already taken | Trùng username (`BIZ-409`) |
+| `409` | Email already registered | Trùng email (`BIZ-409`) |
+| `409` | Phone number already registered | Trùng phoneNumber (`BIZ-409`) |
 | `400` | Validation errors | Thiếu field hoặc sai format |
 | `500` | Default role not found | Bảng roles chưa được seed |
 
@@ -289,7 +291,7 @@ POST /api/v1/auth/verify
 8. Xử lý theo type:
    - `REGISTER`: `status → ACTIVE`, `emailVerifiedAt → now`
    - `CHANGE_EMAIL`: `emailVerifiedAt → now`
-   - `RESET_PASSWORD`: chỉ đánh dấu OTP đã dùng (password reset qua endpoint riêng)
+   - `RESET_PASSWORD`: chỉ đánh dấu OTP đã dùng. **Lưu ý:** không gọi `/verify` với `RESET_PASSWORD` trước `/reset-password`, vì `/reset-password` tự xác thực và tiêu thụ OTP; gọi `/verify` trước sẽ làm OTP bị đánh dấu `already used`.
 9. Trả về 200
 
 ### Response (JSON, 200 OK)
@@ -390,8 +392,8 @@ POST /api/v1/auth/forgot-password
 3. Nếu user tồn tại:
    - Vô hiệu hóa tất cả OTP `RESET_PASSWORD` cũ
    - Sinh OTP 6 chữ số mới, hash SHA-256 → lưu `verification_codes`
-   - Ghi outbox event (`password-reset-requested` + `verification-code-generated`) → Kafka
-   - Notification Service gửi email chứa OTP
+   - Ghi outbox event (`verification-code-generated` và `password-reset-requested`, không chứa OTP raw) → Kafka `auth-events`
+   - `EmailService` gửi email chứa OTP trực tiếp qua SMTP (`@Async`)
 
 ### Response (JSON, 200 OK)
 

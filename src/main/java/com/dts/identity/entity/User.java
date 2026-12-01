@@ -107,8 +107,11 @@ public class User {
     }
 
     public boolean isLocked() {
-        return (status == UserStatus.LOCKED)
-                && (lockedUntil != null && lockedUntil.isAfter(Instant.now()));
+        if (status != UserStatus.LOCKED) {
+            return false;
+        }
+        // lockedUntil == null indicates an administrative lock without automatic expiry
+        return lockedUntil == null || lockedUntil.isAfter(Instant.now());
     }
 
     public boolean isAccountNonLocked() {

@@ -289,4 +289,20 @@ class UserServiceTest {
 
         assertNotNull(response);
     }
+
+    @Test
+    @DisplayName("updateUser - Duplicate phone number throws 409 Conflict")
+    void updateUser_DuplicatePhone_ThrowsConflict() {
+        user.setPhoneNumber("0900000001");
+        UpdateUserRequest request = new UpdateUserRequest(
+                null, null, null, null, "0900000002", null
+        );
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.existsByPhoneNumberAndDeletedAtIsNull("0900000002")).thenReturn(true);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> userService.updateUser(userId, request));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        verify(userRepository, never()).save(any(User.class));
+    }
 }
