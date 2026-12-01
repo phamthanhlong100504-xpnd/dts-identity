@@ -8,9 +8,11 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Simple in-memory rate limiter using token bucket algorithm.
@@ -22,8 +24,11 @@ public class RateLimitFilter implements Filter {
 
     private static final int MAX_REQUESTS_PER_MINUTE = 30;
     private static final int AUTH_MAX_REQUESTS_PER_MINUTE = 10;
+    private static final int MAX_BUCKETS = 10_000;
+    private static final long STALE_BUCKET_NANOS = 5L * 60_000_000_000L; // 5 minutes
 
     private final Map<String, TokenBucket> buckets = new ConcurrentHashMap<>();
+    private final AtomicInteger requestCounter = new AtomicInteger();
 
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
@@ -33,13 +38,23 @@ public class RateLimitFilter implements Filter {
         HttpServletResponse httpResponse = (HttpServletResponse) response;
 
         String path = httpRequest.getRequestURI();
-        boolean isAuthEndpoint = path.contains("/api/v1/auth/");
+        boolean isAuthEndpoint = path != null && path.contains("/api/v1/auth/");
         int maxRequests = isAuthEndpoint ? AUTH_MAX_REQUESTS_PER_MINUTE : MAX_REQUESTS_PER_MINUTE;
+
+        if ((requestCounter.incrementAndGet() & 0xFF) == 0 || buckets.size() > MAX_BUCKETS) {
+            evictStaleBuckets();
+        }
 
         String clientIp = getClientIp(httpRequest);
         String key = clientIp + ":" + (isAuthEndpoint ? "auth" : "api");
 
-        TokenBucket bucket = buckets.computeIfAbsent(key, k -> new TokenBucket(maxRequests));
+        TokenBucket bucket = buckets.get(key);
+        if (bucket == null) {
+            if (buckets.size() >= MAX_BUCKETS) {
+                evictStaleBuckets();
+            }
+            bucket = buckets.computeIfAbsent(key, k -> new TokenBucket(maxRequests));
+        }
 
         if (!bucket.tryConsume()) {
             log.warn("Rate limit exceeded: ip={}, path={}", clientIp, path);
@@ -56,11 +71,45 @@ public class RateLimitFilter implements Filter {
     }
 
     private String getClientIp(HttpServletRequest request) {
-        String xForwardedFor = request.getHeader("X-Forwarded-For");
-        if (xForwardedFor != null && !xForwardedFor.isBlank()) {
-            return xForwardedFor.split(",")[0].trim();
+        String remoteAddr = request.getRemoteAddr();
+        // Only trust forwarded IP headers when the direct caller is a local/internal proxy
+        if (isTrustedProxy(remoteAddr)) {
+            String xForwardedFor = request.getHeader("X-Forwarded-For");
+            if (xForwardedFor != null && !xForwardedFor.isBlank()) {
+                return xForwardedFor.split(",")[0].trim();
+            }
         }
-        return request.getRemoteAddr();
+        return remoteAddr != null ? remoteAddr : "unknown";
+    }
+
+    private boolean isTrustedProxy(String remoteAddr) {
+        if (remoteAddr == null || remoteAddr.isBlank()) {
+            return false;
+        }
+        try {
+            InetAddress address = InetAddress.getByName(remoteAddr);
+            return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void evictStaleBuckets() {
+        long cutoff = System.nanoTime() - STALE_BUCKET_NANOS;
+        buckets.entrySet().removeIf(entry -> entry.getValue().lastRefill < cutoff);
+        if (buckets.size() > MAX_BUCKETS) {
+            int toRemove = buckets.size() - MAX_BUCKETS;
+            var it = buckets.keySet().iterator();
+            while (it.hasNext() && toRemove > 0) {
+                it.next();
+                it.remove();
+                toRemove--;
+            }
+        }
+    }
+
+    int bucketCount() {
+        return buckets.size();
     }
 
     private static class TokenBucket {

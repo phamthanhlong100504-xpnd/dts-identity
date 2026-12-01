@@ -110,8 +110,13 @@ public class UserService {
             user.setFullName(request.fullName());
         if (request.birthOfDate() != null)
             user.setBirthOfDate(request.birthOfDate());
-        if (request.phoneNumber() != null)
+        if (request.phoneNumber() != null) {
+            if (!request.phoneNumber().equals(user.getPhoneNumber())
+                    && userRepository.existsByPhoneNumberAndDeletedAtIsNull(request.phoneNumber())) {
+                throw BusinessException.conflict("Phone number already registered");
+            }
             user.setPhoneNumber(request.phoneNumber());
+        }
         if (request.status() != null) {
             try {
                 user.setStatus(User.UserStatus.valueOf(request.status().toUpperCase()));
@@ -268,6 +273,12 @@ public class UserService {
 
     @Transactional
     public void assignPermissionToRole(UUID roleId, UUID permissionId) {
+        if (!roleRepository.existsById(roleId)) {
+            throw BusinessException.notFound("Role");
+        }
+        if (!permissionRepository.existsById(permissionId)) {
+            throw BusinessException.notFound("Permission");
+        }
         RolePermission.RolePermissionId id = new RolePermission.RolePermissionId(roleId, permissionId);
         if (!rolePermissionRepository.existsById(id)) {
             rolePermissionRepository.save(RolePermission.builder()

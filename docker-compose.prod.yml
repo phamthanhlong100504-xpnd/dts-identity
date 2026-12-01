@@ -8,23 +8,24 @@ services:
     environment:
       - SPRING_PROFILES_ACTIVE=prod
       - JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:+UseSerialGC -XX:MaxMetaspaceSize=128m -Xss512k
-      - EUREKA_URI=http://103.20.96.85:8761/eureka/
-      - DB_HOST=103.20.96.85
-      - DB_PORT=5434
-      - DB_NAME=dts_identity
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=K59Ptl*100504
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET:-uPq3xK8mR5vY2wZ9aB4cD7eF1gH3iJ6kL0nO5pQ8rS2tU4vW6xY9zA1bC3dE7fG9}
-      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:-jI0hG9fE8dC7bA6zY5xW4vU3tS2rQ1pO0nM9lK8jI7hG6fE5dC4bA3zY2xW1vU0}
+      - EUREKA_ENABLED=${EUREKA_ENABLED:-false}
+      - EUREKA_URI=${EUREKA_URI:-http://103.20.96.85:8761/eureka/}
+      - DB_HOST=${DB_HOST:-103.20.96.85}
+      - DB_PORT=${DB_PORT:-5434}
+      - DB_NAME=${DB_NAME:-dts_identity}
+      - DB_USERNAME=${DB_USERNAME:-postgres}
+      - DB_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required}
+      - REDIS_HOST=${REDIS_HOST:-redis}
+      - REDIS_PORT=${REDIS_PORT:-6379}
+      - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
       - KAFKA_BOOTSTRAP_SERVERS=${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
       - SPRING_MAIL_HOST=${SPRING_MAIL_HOST:-smtp.gmail.com}
       - SPRING_MAIL_PORT=${SPRING_MAIL_PORT:-587}
-      - SPRING_MAIL_USERNAME=${SPRING_MAIL_USERNAME:-phamthanhlong725@gmail.com}
-      - SPRING_MAIL_PASSWORD=${SPRING_MAIL_PASSWORD:-hcde lacg nfoi vgqu}
+      - SPRING_MAIL_USERNAME=${SPRING_MAIL_USERNAME:?SPRING_MAIL_USERNAME is required}
+      - SPRING_MAIL_PASSWORD=${SPRING_MAIL_PASSWORD:?SPRING_MAIL_PASSWORD is required}
       - APP_MAIL_ENABLED=${APP_MAIL_ENABLED:-true}
-      - APP_MAIL_FROM=${APP_MAIL_FROM:-phamthanhlong725@gmail.com}
+      - APP_MAIL_FROM=${APP_MAIL_FROM:?APP_MAIL_FROM is required}
       - APP_MAIL_SENDER_NAME=${APP_MAIL_SENDER_NAME:-DTS Identity}
     mem_limit: 400m
     extra_hosts:

@@ -51,7 +51,8 @@ GET /api/v1/admin/users?search=&status=&role=&page=0&size=20
         "phoneVerifiedAt": null,
         "lastLoginAt": "2026-07-20T00:00:00Z",
         "createdAt": "2026-07-19T08:00:00Z",
-        "updatedAt": "2026-07-20T00:00:00Z"
+        "updatedAt": "2026-07-20T00:00:00Z",
+        "selectedLicenseClass": null
       }
     ],
     "pageable": {
@@ -115,7 +116,8 @@ GET /api/v1/admin/users/{id}
     "phoneVerifiedAt": null,
     "lastLoginAt": "2026-07-20T00:00:00Z",
     "createdAt": "2026-07-19T08:00:00Z",
-    "updatedAt": "2026-07-20T00:00:00Z"
+    "updatedAt": "2026-07-20T00:00:00Z",
+    "selectedLicenseClass": null
   },
   "timestamp": "2026-07-20T00:00:00.000Z"
 }
@@ -223,7 +225,34 @@ PUT /api/v1/admin/users/{id}
 }
 ```
 
-> Cùng schema với `PUT /api/v1/users/me`. Field `status` hỗ trợ `PENDING`, `ACTIVE`, `LOCKED`, `BANNED`.
+> Dùng `UpdateUserRequest` (khác với `UpdateMyProfileRequest` của `PUT /api/v1/users/me`). Ngoài 5 field hồ sơ, admin có thể gửi thêm `status` (`PENDING`, `ACTIVE`, `LOCKED`, `BANNED`). Trùng `phoneNumber` trả `409 Conflict`.
+
+---
+
+## Endpoint: Đặt lại mật khẩu người dùng (Admin)
+
+```
+PATCH /api/v1/admin/users/{id}/password
+```
+
+### Request Body (JSON)
+
+```json
+{
+  "password": "NewPassword@123"
+}
+```
+
+| Field | Type | Required | Constraint |
+|---|---|---|---|
+| `password` | string | ✅ | 8–100 ký tự |
+
+### Logic (server side)
+
+1. Tìm user theo `id` → không có trả `404`
+2. Hash mật khẩu mới bằng BCrypt, reset `failedLoginAttempts = 0` và `lockedUntil = null`
+3. Thu hồi toàn bộ `refresh_tokens` đang hoạt động của user và evict cache `users`
+4. Trả về `200 OK` (`ApiResponse<Void>`)
 
 ---
 

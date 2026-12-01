@@ -82,9 +82,14 @@ public class AuthService {
             throw BusinessException.unauthorized(INVALID_CREDENTIALS);
         }
 
-        // Clear failed attempts on success
+        // Clear failed attempts and restore expired temporary lock on success
         user.setFailedLoginAttempts(0);
         user.setLockedUntil(null);
+        if (user.getStatus() == User.UserStatus.LOCKED) {
+            user.setStatus(user.getEmailVerifiedAt() != null
+                    ? User.UserStatus.ACTIVE
+                    : User.UserStatus.PENDING);
+        }
         user.setLastLoginAt(Instant.now());
         userRepository.save(user);
 
@@ -423,8 +428,9 @@ public class AuthService {
 
     private List<String> getUserPermissions(UUID userId) {
         return userRoleRepository.findByUserId(userId).stream()
+                .filter(ur -> ur.getRole() != null && ur.getRole().getDeletedAt() == null)
                 .flatMap(ur -> rolePermissionRepository.findByRoleId(ur.getRoleId()).stream())
-                .filter(rp -> rp.getPermission() != null)  // Bỏ qua permission đã soft-delete
+                .filter(rp -> rp.getPermission() != null && rp.getPermission().getDeletedAt() == null)
                 .map(rp -> rp.getPermission().getName())
                 .distinct()
                 .collect(Collectors.toList());
