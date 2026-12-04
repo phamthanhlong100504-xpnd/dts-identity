@@ -52,7 +52,7 @@ class AdminCapabilitiesControllerTest {
             List.of("exams:read", "exam_session:read", "official-exams:release-result"))));
         var full = controller.current(auth("ROLE_ADMIN", "PERM_exams:read", "PERM_exam_session:read",
             "PERM_official-exams:release-result")).getBody().data();
-        assertTrue(full.pages().get("exam-sessions"));
+        assertFalse(full.pages().containsKey("exam-sessions"));
         assertTrue(full.resources().stream().filter(r -> r.resource().equals("exam_session"))
             .findFirst().orElseThrow().actions().contains("read"));
         assertTrue(full.resources().stream().filter(r -> r.resource().equals("official-exams"))
@@ -60,7 +60,7 @@ class AdminCapabilitiesControllerTest {
 
         var jwtStale = controller.current(auth("ROLE_ADMIN", "PERM_exams:read",
             "PERM_official-exams:release-result")).getBody().data();
-        assertFalse(jwtStale.pages().get("exam-sessions"));
+        assertFalse(jwtStale.pages().containsKey("exam-sessions"));
         assertFalse(jwtStale.resources().stream().filter(r -> r.resource().equals("exam_session"))
             .findFirst().orElseThrow().actions().contains("read"));
     }
@@ -70,8 +70,8 @@ class AdminCapabilitiesControllerTest {
             List.of("exams:read"))));
         var grant = controller.current(auth("ROLE_ADMIN", "PERM_exams:read", "PERM_exam_session:read",
             "PERM_official-exams:release-result")).getBody().data();
-        assertTrue(grant.pages().get("exams"));
-        assertFalse(grant.pages().get("exam-sessions"));
+        assertFalse(grant.pages().containsKey("exams"));
+        assertFalse(grant.pages().containsKey("exam-sessions"));
         assertTrue(grant.resources().stream().filter(r -> r.resource().equals("exam_session"))
             .findFirst().orElseThrow().actions().isEmpty());
         assertFalse(grant.resources().stream().filter(r -> r.resource().equals("official-exams"))
@@ -84,7 +84,7 @@ class AdminCapabilitiesControllerTest {
         var grant = controller.current(auth("ROLE_STUDENT", "PERM_exam_session:read",
             "PERM_official-exams:release-result")).getBody().data();
         assertFalse(grant.canEnterAdmin());
-        assertFalse(grant.pages().get("exam-sessions"));
+        assertFalse(grant.pages().containsKey("exam-sessions"));
         assertTrue(grant.resources().stream().filter(r -> r.resource().equals("exam_session"))
             .findFirst().orElseThrow().actions().isEmpty());
         assertFalse(grant.resources().stream().filter(r -> r.resource().equals("official-exams"))
