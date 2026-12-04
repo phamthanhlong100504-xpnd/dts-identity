@@ -92,11 +92,6 @@ public class AdminCapabilitiesController {
         pages.put("traffic-signs", dbPerms.contains("traffic-signs:read"));
         pages.put("memory-tips", dbPerms.contains("memory-tips:read"));
         pages.put("practice-exam-sets", dbPerms.contains("practice-exam-sets:read") || (admin && dbPerms.contains("exams:read")));
-        boolean examRead = dbPerms.contains("official-exams:read") || dbPerms.contains("exams:read");
-        for (String page : List.of("exams", "exam-structures", "exam-criteria", "exam-rules")) pages.put(page, examRead);
-        // Monitoring other users' attempts requires its independent BE04 permission.
-        // Both DB role grant and JWT claim must agree; generic exams:read is insufficient.
-        pages.put("exam-sessions", admin && dbPerms.contains("exam_session:read"));
         pages.put("simulation-scenarios", dbPerms.contains("simulation-scenarios:read"));
         pages.put("simulation-exam-sets", dbPerms.contains("simulation-exam-sets:read"));
         pages.put("simulation-settings", dbPerms.contains("simulation-scenarios:read"));
