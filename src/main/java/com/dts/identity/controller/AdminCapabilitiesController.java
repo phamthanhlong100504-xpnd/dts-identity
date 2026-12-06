@@ -108,6 +108,7 @@ public class AdminCapabilitiesController {
         pages.put("users", admin && dbPerms.contains("users:read"));
         pages.put("roles", admin && dbPerms.contains("roles:read"));
         pages.put("settings", admin);
+        pages.put("ai-usage", admin);
         Instant now = Instant.now();
         var grant = new Grant(actor.toString(), enter, 
             now.minus(5, ChronoUnit.MINUTES).toString(), 
