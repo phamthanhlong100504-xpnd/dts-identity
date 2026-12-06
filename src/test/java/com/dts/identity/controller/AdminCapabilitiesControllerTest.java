@@ -90,4 +90,17 @@ class AdminCapabilitiesControllerTest {
         assertFalse(grant.resources().stream().filter(r -> r.resource().equals("official-exams"))
             .findFirst().orElseThrow().actions().contains("release-result"));
     }
+
+    @Test void aiUsagePageIsGrantedOnlyToActiveAdmin() {
+        active();
+        when(users.getUserRoles(actor)).thenReturn(List.of(new RoleResponse(UUID.randomUUID(), "ROLE_ADMIN",
+            List.of("users:read"))));
+        var adminGrant = controller.current(auth("ROLE_ADMIN", "PERM_users:read")).getBody().data();
+        assertTrue(adminGrant.pages().get("ai-usage"));
+
+        when(users.getUserRoles(actor)).thenReturn(List.of(new RoleResponse(UUID.randomUUID(), "ROLE_STUDENT",
+            List.of("questions:read"))));
+        var studentGrant = controller.current(auth("ROLE_STUDENT", "PERM_questions:read")).getBody().data();
+        assertFalse(studentGrant.pages().get("ai-usage"));
+    }
 }
