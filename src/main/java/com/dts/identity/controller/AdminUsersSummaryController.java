@@ -38,7 +38,7 @@ public class AdminUsersSummaryController {
         response.put("asOf",now);response.put("timezone","Asia/Ho_Chi_Minh");response.put("sourceService","dts-identity");
         response.put("dataStatus","READY");response.put("accountsByStatus",statuses);response.put("accountsByRole",roles);
         response.put("uniqueSignedInAccounts",loginUsers);response.put("activeLearners",null);
-        response.put("warnings",List.of("Login does not prove learning activity; obtain activeLearners from dts-result"));
+        response.put("warnings",List.of("Login does not prove learning activity; obtain activeLearners from dts-practice"));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
     }
 }
